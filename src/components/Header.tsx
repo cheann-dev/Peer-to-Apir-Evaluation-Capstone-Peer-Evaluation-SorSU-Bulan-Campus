@@ -1,0 +1,109 @@
+import { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Home, LogOut, Menu, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import Avatar from './Avatar';
+
+interface NavItem {
+  to: string;
+  label: string;
+  end?: boolean;
+}
+
+const STUDENT_LINKS: NavItem[] = [
+  { to: '/dashboard', label: 'Dashboard' },
+  { to: '/my-evaluations', label: 'My Evaluations' },
+  { to: '/team', label: 'My Team' },
+  { to: '/guide', label: 'Guide' },
+];
+
+const ADVISER_LINKS: NavItem[] = [
+  { to: '/adviser', label: 'Results', end: true },
+  { to: '/adviser/teams', label: 'Manage Teams' },
+  { to: '/guide', label: 'Guide' },
+];
+
+export default function Header() {
+  const { profile, logout } = useAuth();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+
+  const links = profile?.role === 'adviser' ? ADVISER_LINKS : STUDENT_LINKS;
+
+  const signOut = async () => {
+    setOpen(false);
+    await logout();
+    navigate('/');
+  };
+
+  return (
+    <header className="site-header">
+      <div className="container header-inner">
+        <Link
+          className="brand"
+          to={profile ? (profile.role === 'adviser' ? '/adviser' : '/dashboard') : '/'}
+          onClick={() => setOpen(false)}
+        >
+          <img
+            src="/sorsu.png"
+            alt="Sorsogon State University logo"
+            className="brand-logo"
+            width={34}
+            height={34}
+          />
+          <span>PeerCheck</span>
+        </Link>
+
+        {profile && (
+          <>
+            <button
+              className="nav-toggle"
+              type="button"
+              aria-expanded={open}
+              aria-controls="main-nav"
+              onClick={() => setOpen((o) => !o)}
+            >
+              {open ? <X size={16} strokeWidth={1.75} aria-hidden="true" /> : <Menu size={16} strokeWidth={1.75} aria-hidden="true" />}
+              <span>{open ? 'Close' : 'Menu'}</span>
+            </button>
+
+            <nav className={`nav ${open ? 'open' : ''}`} id="main-nav" aria-label="Main navigation">
+              <ul>
+                {links.map((l) => (
+                  <li key={l.to}>
+                    <NavLink to={l.to} end={l.end ?? false} onClick={() => setOpen(false)}>
+                      {l.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="user-chip">
+                <Avatar name={profile.name} size="sm" />
+                <div className="who">
+                  <strong>{profile.name.split(' ')[0]}</strong>
+                  <small>{profile.role === 'adviser' ? 'Adviser' : 'Student'}</small>
+                </div>
+                <div className="user-actions">
+                  <Link
+                    className="btn ghost sm"
+                    to="/"
+                    onClick={() => setOpen(false)}
+                    title="Return to Landing Page"
+                  >
+                    <Home size={15} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Landing Page</span>
+                  </Link>
+                  <button className="btn ghost sm" type="button" onClick={signOut}>
+                    <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              </div>
+            </nav>
+          </>
+        )}
+      </div>
+    </header>
+  );
+}

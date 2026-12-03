@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import type { Evaluation, Team, UserProfile } from '../../types';
+import {
+  classTeamRatings,
+  completion,
+  isBelowAttentionThreshold,
+  overallOf,
+  ratingBandDistribution,
+  studentAverageFromReceived,
+  summarizeResults,
+  teamSummary,
+  toCsv,
+} from '../stats';
+
+const user = (uid: string, name: string): UserProfile => ({
+  uid,
+  name,
+  email: `${uid}@x.com`,
+  role: 'student',
+  studentId: null,
+  teamId: 'T1',
+  projectRole: 'Member',
+});
+
+const ev = (from: string, to: string, n: number, teamId = 'T1'): Evaluation => ({
+  id: `${from}_${to}_Midterm`,
+  teamId,
+  term: 'Midterm',
+  evaluatorId: from,
+  evaluateeId: to,
+  ratings: { contribution: n, quality: n, communication: n, teamwork: n, reliability: n, initiative: n },
+  strengths: 'good "work"',
+  improvements: 'keep going',
+  createdAt: null,
+  updatedAt: null,
+});
+
+const members = [user('a', 'Ana'), user('b', 'Ben'), user('c', 'Cy')];
+
+describe('stats', () => {
+  it('computes the overall average of one evaluation', () => {
+    expect(overallOf({ contribution: 5, quality: 4, communication: 5, teamwork: 5, reliability: 4, initiative: 5 })).toBe(4.7);
+  });
+
+  it('averages the exact (unrounded) means, not rounded scores', () => {
+    const a = { contribution: 5, quality: 4, communication: 5, teamwork: 5, reliability: 4, initiative: 5 };
+    const b = { contribution: 4, quality: 4, communication: 4, teamwork: 5, reliability: 4, initiative: 4 };
+    const e1 = { ...ev('b', 'a', 1), ratings: a };
+    const e2 = { ...ev('c', 'a', 1), ratings: b };
+    expect(summarizeResults(members, [e1, e2]).find((r) => r.member.uid === 'a')!.overall).toBe(4.4);
+  });
+
+  it('averages ratings received per student and counts given evaluations', () => {
+    const rows = summarizeResults(members, [ev('b', 'a', 5), ev('c', 'a', 3), ev('a', 'b', 4)]);
+    const ana = rows.find((r) => r.member.uid === 'a')!;
+    expect(ana.overall).toBe(4);
+    expect(ana.received).toHaveLength(2);
+    expect(ana.given).toBe(1);
+    expect(ana.expected).toBe(2);
+    expect(rows.find((r) => r.member.uid === 'c')!.overall).toBeNull();
+  });
+
+  it('computes dynamic average from received evaluations and flags scores below threshold', () => {
+    expect(studentAverageFromReceived([])).toBeNull();
+    expect(studentAverageFromReceived([ev('b', 'a', 2), ev('c', 'a', 1)])).toBe(1.5);
+    expect(isBelowAttentionThreshold(1.5)).toBe(true);
+    expect(isBelowAttentionThreshold(2.0)).toBe(false);
+    expect(isBelowAttentionThreshold(null)).toBe(false);
+  });
+
+  it('reports completion percentage', () => {
+    const rows = summarizeResults(members, [ev('b', 'a', 5), ev('c', 'a', 3), ev('a', 'b', 4)]);
+    expect(completion(rows)).toEqual({ given: 3, expected: 6, percent: 50 });
+    expect(completion([])).toEqual({ given: 0, expected: 0, percent: 0 });
+  });
+
+  it('computes team-wide criterion summary', () => {
+    const summary = teamSummary([ev('b', 'a', 5), ev('c', 'a', 3)]);
+    expect(summary.totalEvaluations).toBe(2);
+    expect(summary.overall).toBe(4);
+    expect(summary.perCriterion.contribution).toBe(4);
+    expect(teamSummary([]).overall).toBeNull();
+  });
+
+  it('aggregates class-wide team averages and handles unrated teams', () => {
+    const teams: Team[] = [
+      { code: 'CAP-BRAVO', name: 'Team Bravo', project: 'Inventory App', adviserId: 'adv1' },
+      { code: 'CAP-ALPHA', name: 'Team Alpha', project: 'Health Portal', adviserId: 'adv1' },
+      { code: 'CAP-CHARLIE', name: 'Team Charlie', project: 'Queue System', adviserId: 'adv1' },
+    ];
+    const perf = classTeamRatings(teams, {
+      'CAP-ALPHA': [ev('a', 'b', 5, 'CAP-ALPHA'), ev('b', 'a', 4, 'CAP-ALPHA')],
+      'CAP-BRAVO': [ev('c', 'd', 3, 'CAP-BRAVO')],
+      'CAP-CHARLIE': [],
+    });
+
+    expect(perf.ratedTeamsCount).toBe(2);
+    expect(perf.totalEvaluations).toBe(3);
+    expect(perf.classAverage).toBe(4);
+    expect(perf.teams.map((t) => t.code)).toEqual(['CAP-ALPHA', 'CAP-BRAVO', 'CAP-CHARLIE']);
+    expect(perf.teams[0].averageRating).toBe(4.5);
+    expect(perf.teams[1].averageRating).toBe(3);
+    expect(perf.teams[2].averageRating).toBeNull();
+  });
+
+  it('buckets rated teams into 1–5 rating distribution bands', () => {
+    const teams: Team[] = [
+      { code: 'T1', name: 'Team 1', project: 'P1', adviserId: 'adv1' },
+      { code: 'T2', name: 'Team 2', project: 'P2', adviserId: 'adv1' },
+      { code: 'T3', name: 'Team 3', project: 'P3', adviserId: 'adv1' },
+      { code: 'T4', name: 'Team 4', project: 'P4', adviserId: 'adv1' },
+    ];
+    const perf = classTeamRatings(teams, {
+      T1: [ev('a', 'b', 5, 'T1')],
+      T2: [ev('a', 'b', 4, 'T2')],
+      T3: [ev('a', 'b', 2, 'T3')],
+      T4: [],
+    });
+    const bands = ratingBandDistribution(perf.teams);
+    expect(bands.find((b) => b.id === 'outstanding')!.teamCount).toBe(1);
+    expect(bands.find((b) => b.id === 'strong')!.teamCount).toBe(1);
+    expect(bands.find((b) => b.id === 'needs-support')!.teamCount).toBe(1);
+    expect(bands.find((b) => b.id === 'satisfactory')!.teamCount).toBe(0);
+    expect(bands.find((b) => b.id === 'at-risk')!.teamCount).toBe(0);
+  });
+
+  it('exports CSV with escaped quotes', () => {
+    const rows = summarizeResults(members, [ev('b', 'a', 5)]);
+    const csv = toCsv('Midterm', rows, (id) => members.find((m) => m.uid === id)!.name);
+    const lines = csv.split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('"Ben"');
+    expect(lines[1]).toContain('"good ""work"""');
+  });
+});
+
