@@ -110,10 +110,20 @@ service cloud.firestore {
       return s is string && s.size() >= 8 && s.size() <= 16 && s.matches('^\\d{4}-\\d{3,5}$');
     }
 
+    function validPhotoUrl(p) {
+      return p == null
+        || (p is string
+          && p.size() >= 10
+          && p.size() <= 65000
+          && (p.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+            || p.matches('^https://[^\\s]+$')));
+    }
+
     // ---------- Validation Blueprints ----------
     function isValidUser(data) {
       return data.keys().hasAll(['name', 'email', 'role', 'studentId', 'teamId', 'projectRole', 'createdAt'])
-        && data.keys().hasOnly(['name', 'email', 'role', 'studentId', 'teamId', 'projectRole', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'studentId', 'teamId', 'projectRole', 'createdAt', 'photoUrl'])
+        && (!('photoUrl' in data) || validPhotoUrl(data.photoUrl))
         && validName(data.name)
         && validEmail(data.email)
         && (
@@ -224,20 +234,20 @@ service cloud.firestore {
         && incoming().studentId == existing().studentId
         && incoming().createdAt == existing().createdAt
         && (
-          // Action: student updates own name, projectRole, or joins a team when unassigned
+          // Action: student updates own name, projectRole, photoUrl, or joins a team when unassigned
           (request.auth.uid == uid
             && existing().role == 'student'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'projectRole', 'teamId'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'projectRole', 'teamId', 'photoUrl'])
             && incoming().projectRole in studentProjectRoles()
             && (
               incoming().teamId == existing().teamId
               || (existing().teamId == null && incoming().teamId is string && teamExists(incoming().teamId))
             ))
           ||
-          // Action: adviser updates own display name
+          // Action: adviser updates own display name or profile picture
           (request.auth.uid == uid
             && existing().role == 'adviser'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoUrl']))
           ||
           // Action: adviser removes student from their team
           (existing().role == 'student'

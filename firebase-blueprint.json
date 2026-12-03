@@ -50,6 +50,11 @@
           ],
           "maxLength": 64
         },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar HTTPS URL or compressed square image data URI.",
+          "maxLength": 65000
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
