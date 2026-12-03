@@ -74,7 +74,7 @@ export default function TeamPage() {
         setJoinError('We could not find a team with that code.');
         return;
       }
-      await joinTeam(profile.uid, normalized);
+      await joinTeam(profile.uid, normalized, profile.name);
       await refreshProfile();
       toast.show(`You joined ${found.name}.`, 'success');
     } catch (err) {
@@ -91,7 +91,7 @@ export default function TeamPage() {
     if (hasErrors(v)) return;
     setSaving(true);
     try {
-      await updateProfile(profile.uid, { name, projectRole: role, photoUrl });
+      await updateProfile(profile.uid, { name, projectRole: role, photoUrl, teamId: profile.teamId });
       await refreshProfile();
       toast.show('Profile updated and synced.', 'success');
     } catch (err) {

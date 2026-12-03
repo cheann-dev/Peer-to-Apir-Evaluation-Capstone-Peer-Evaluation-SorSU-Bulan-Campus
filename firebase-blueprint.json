@@ -98,6 +98,16 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when the team was created."
+        },
+        "midtermDeadline": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional submission deadline timestamp for Midterm peer evaluations, or null."
+        },
+        "finalDeadline": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional submission deadline timestamp for Final peer evaluations, or null."
         }
       },
       "required": ["name", "project", "code", "adviserId", "createdAt"]
@@ -213,6 +223,109 @@
         }
       },
       "required": ["email", "addedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable chronological record of system changes and evaluation submissions.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Categorized system action identifier.",
+          "enum": [
+            "evaluation_submitted",
+            "evaluation_updated",
+            "evaluation_deleted",
+            "team_created",
+            "team_updated",
+            "team_deleted",
+            "member_joined",
+            "member_removed",
+            "profile_updated",
+            "adviser_invite_added",
+            "adviser_invite_removed"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "description": "High-level audit category.",
+          "enum": ["evaluation", "team", "member", "account"]
+        },
+        "actorId": {
+          "type": "string",
+          "description": "UID of the user who performed the action.",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the actor at the time of the action.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "description": "Role of the actor.",
+          "enum": ["student", "adviser"]
+        },
+        "adviserId": {
+          "type": "string",
+          "description": "UID of the owning adviser authorized to view this audit entry.",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "teamId": {
+          "type": "string",
+          "description": "Team code associated with this action, or null for adviser-level account actions.",
+          "pattern": "^[A-Z0-9-]{4,20}$",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "term": {
+          "type": "string",
+          "description": "Evaluation period when applicable, or null.",
+          "enum": ["Midterm", "Final"]
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Optional identifier of the affected entity, or null.",
+          "minLength": 1,
+          "maxLength": 254
+        },
+        "targetLabel": {
+          "type": "string",
+          "description": "Human-readable label of the target entity, or null.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "details": {
+          "type": "string",
+          "description": "Concise human-readable description of the change.",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the audit entry was recorded."
+        }
+      },
+      "required": [
+        "action",
+        "category",
+        "actorId",
+        "actorName",
+        "actorRole",
+        "adviserId",
+        "teamId",
+        "term",
+        "targetId",
+        "targetLabel",
+        "details",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -231,6 +344,10 @@
     "/adviserInvites/{email}": {
       "schema": { "$ref": "#/entities/AdviserInvite" },
       "description": "Allow-list of approved adviser email addresses."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable chronological audit trail readable only by the owning capstone adviser."
     }
   }
 }

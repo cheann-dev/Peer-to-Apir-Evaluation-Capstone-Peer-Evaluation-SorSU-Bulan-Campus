@@ -106,6 +106,8 @@ export default function EvaluatePage() {
         term,
         evaluatorId: profile.uid,
         evaluateeId: m.uid,
+        actorName: profile.name,
+        evaluateeName: m.name,
         ratings,
         strengths,
         improvements,

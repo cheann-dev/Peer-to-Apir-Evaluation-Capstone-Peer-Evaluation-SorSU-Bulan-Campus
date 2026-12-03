@@ -50,7 +50,14 @@ export default function MyEvaluationsPage() {
     if (!toDelete) return;
     setDeleting(true);
     try {
-      await deleteEvaluation(toDelete.id);
+      await deleteEvaluation(toDelete.id, {
+        actorId: profile.uid,
+        actorName: profile.name,
+        actorRole: 'student',
+        teamId: toDelete.teamId,
+        term: toDelete.term,
+        evaluateeName: nameOf(toDelete.evaluateeId),
+      });
       toast.show('Evaluation deleted.', 'success');
       setToDelete(null);
     } catch (err) {

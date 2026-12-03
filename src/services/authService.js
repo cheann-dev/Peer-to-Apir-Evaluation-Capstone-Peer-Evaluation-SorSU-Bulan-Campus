@@ -12,6 +12,7 @@ import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, getAuthEnvironmentInfo, googleProvider } from '../lib/firebase';
 import { isValidAvatarUrl } from '../lib/avatarImage';
 import { MAX_NAME } from '../lib/peer';
+import { recordAuditLogSafe } from './auditLogService';
 
 /** Turns Firebase error codes and structured JSON Firestore errors into friendly messages. */
 export function friendlyError(err) {
@@ -118,8 +119,9 @@ export async function completeStudentProfile(user, v) {
     );
   }
   const initialPhoto = user.photoURL && isValidAvatarUrl(user.photoURL) ? user.photoURL : null;
+  const cleanName = v.name.trim().slice(0, MAX_NAME);
   await setDoc(doc(db, 'users', user.uid), {
-    name: v.name.trim().slice(0, MAX_NAME),
+    name: cleanName,
     email: (user.email ?? '').trim().toLowerCase(),
     role: 'student',
     studentId: v.studentId.trim(),
@@ -127,6 +129,19 @@ export async function completeStudentProfile(user, v) {
     projectRole: 'Member',
     photoUrl: initialPhoto,
     createdAt: serverTimestamp(),
+  });
+  await recordAuditLogSafe({
+    action: 'member_joined',
+    category: 'member',
+    actorId: user.uid,
+    actorName: cleanName,
+    actorRole: 'student',
+    adviserId: String(team.data()?.adviserId ?? ''),
+    teamId,
+    term: null,
+    targetId: user.uid,
+    targetLabel: cleanName,
+    details: `${cleanName} joined team ${teamId}.`,
   });
 }
 

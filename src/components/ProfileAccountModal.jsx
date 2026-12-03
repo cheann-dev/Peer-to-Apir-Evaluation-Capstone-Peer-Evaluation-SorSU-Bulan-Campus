@@ -49,6 +49,7 @@ export default function ProfileAccountModal({ open, onClose }) {
         name,
         projectRole: profile.role === 'student' ? projectRole : undefined,
         photoUrl,
+        teamId: profile.teamId,
       });
       await refreshProfile();
       toast.show('Profile updated and synced across your account.', 'success');

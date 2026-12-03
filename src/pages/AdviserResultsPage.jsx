@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Download,
@@ -29,6 +30,12 @@ import TermSwitch from '../components/TermSwitch';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../hooks/useRealtime';
+import {
+  formatDeadlineLabel,
+  fromDateTimeLocalValue,
+  getDeadlineForTerm,
+  toDateTimeLocalValue,
+} from '../lib/deadline';
 import { CRITERIA } from '../lib/peer';
 import { exportTeamSummaryPdf } from '../lib/pdfExport';
 import {
@@ -53,7 +60,12 @@ import {
   subscribeForTeam,
   subscribeForTeams,
 } from '../services/evaluationService';
-import { listAdviserTeams, subscribeAdviserTeams } from '../services/teamService';
+import {
+  listAdviserTeams,
+  subscribeAdviserTeams,
+  updateAllTeamsDeadline,
+  updateTeamDeadline,
+} from '../services/teamService';
 import { listTeamStudents, subscribeTeamStudents } from '../services/userService';
 
 const POLL_INTERVAL_MS = 30_000;
@@ -73,6 +85,8 @@ export default function AdviserResultsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastManualSync, setLastManualSync] = useState(null);
+  const [deadlineInput, setDeadlineInput] = useState('');
+  const [savingDeadline, setSavingDeadline] = useState(false);
   const printDialogRef = useRef(null);
   const refreshInFlightRef = useRef(false);
 
@@ -100,6 +114,11 @@ export default function AdviserResultsPage() {
   const teamCodesKey = teamList.map((t) => t.code).join(',');
   const activeTeam = filteredTeams.find((t) => t.code === teamCode) ?? filteredTeams[0] ?? null;
   const activeCode = activeTeam?.code ?? '';
+  const activeTeamDeadline = getDeadlineForTerm(activeTeam, term);
+
+  useEffect(() => {
+    setDeadlineInput(toDateTimeLocalValue(activeTeamDeadline));
+  }, [activeCode, term, activeTeamDeadline?.getTime()]);
 
   const classEvaluations = useRealtime(
     (onData, onError) =>
@@ -295,11 +314,53 @@ export default function AdviserResultsPage() {
     }, 300);
   };
 
+  const saveDeadline = async (applyAll = false) => {
+    if (!activeTeam) return;
+    const parsed = deadlineInput ? fromDateTimeLocalValue(deadlineInput) : null;
+    if (deadlineInput && !parsed) {
+      toast.show('Please enter a valid deadline date and time.', 'error');
+      return;
+    }
+    setSavingDeadline(true);
+    try {
+      const actor = { uid: profile.uid, name: profile.name, teamName: activeTeam.name };
+      if (applyAll) {
+        await updateAllTeamsDeadline(teamList, term, parsed, actor);
+        toast.show(
+          parsed
+            ? `${term} deadline applied to all ${teamList.length} team(s).`
+            : `${term} deadline cleared across all teams.`,
+          'success',
+        );
+      } else {
+        await updateTeamDeadline(activeTeam.code, term, parsed, actor);
+        toast.show(
+          parsed
+            ? `${term} deadline saved for ${activeTeam.name}.`
+            : `${term} deadline cleared for ${activeTeam.name}.`,
+          'success',
+        );
+      }
+    } catch (err) {
+      toast.show(friendlyError(err), 'error');
+    } finally {
+      setSavingDeadline(false);
+    }
+  };
+
   const removeEval = async () => {
     if (!toDelete) return;
     setDeleting(true);
     try {
-      await deleteEvaluation(toDelete.id);
+      await deleteEvaluation(toDelete.id, {
+        actorId: profile.uid,
+        actorName: profile.name,
+        actorRole: 'adviser',
+        teamId: toDelete.teamId,
+        term: toDelete.term,
+        evaluatorName: nameOf(toDelete.evaluatorId),
+        evaluateeName: nameOf(toDelete.evaluateeId),
+      });
       toast.show('Evaluation removed.', 'success');
       setToDelete(null);
     } catch (err) {
@@ -501,6 +562,61 @@ export default function AdviserResultsPage() {
                 error={allTermEvaluations.error}
                 onRetry={allTermEvaluations.reload}
               />
+
+              {activeTeam && (
+                <section className="card flat no-print card-enter" aria-labelledby="period-deadline-title" style={{ marginBottom: '1.25rem' }}>
+                  <div className="row between" style={{ marginBottom: '0.55rem' }}>
+                    <div>
+                      <h2 id="period-deadline-title" className="row" style={{ margin: 0, gap: '0.45rem' }}>
+                        <CalendarClock size={18} strokeWidth={1.75} className="muted" aria-hidden="true" />
+                        <span>{term} submission deadline</span>
+                      </h2>
+                      <p className="muted small" style={{ margin: '0.2rem 0 0' }}>
+                        {activeTeamDeadline
+                          ? `Current deadline for ${activeTeam.name}: ${formatDeadlineLabel(activeTeamDeadline)}`
+                          : `No ${term} deadline set for ${activeTeam.name}. Setting one displays a live countdown timer on student dashboards.`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="deadline-editor-row">
+                    <input
+                      type="datetime-local"
+                      aria-label={`${term} submission deadline for ${activeTeam.name}`}
+                      value={deadlineInput}
+                      onChange={(e) => setDeadlineInput(e.target.value)}
+                      disabled={savingDeadline}
+                    />
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={savingDeadline}
+                      onClick={() => void saveDeadline(false)}
+                    >
+                      {savingDeadline ? 'Saving…' : 'Save for team'}
+                    </button>
+                    {teamList.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn secondary sm"
+                        disabled={savingDeadline}
+                        onClick={() => void saveDeadline(true)}
+                      >
+                        Apply to all {teamList.length} teams
+                      </button>
+                    )}
+                    {(deadlineInput || activeTeamDeadline) && (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        disabled={savingDeadline}
+                        onClick={() => setDeadlineInput('')}
+                      >
+                        Clear field
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
 
               {resultsError && (
                 <ErrorNotice

@@ -114,6 +114,12 @@ export function validateTeamForm(v, requireCode) {
   if (requireCode && !TEAM_CODE_REGEX.test(v.code.trim())) {
     e.code = 'Use 4–20 letters, numbers or dashes (no spaces).';
   }
+  if (v.midtermDeadline && Number.isNaN(new Date(v.midtermDeadline).getTime())) {
+    e.midtermDeadline = 'Please enter a valid Midterm deadline date and time.';
+  }
+  if (v.finalDeadline && Number.isNaN(new Date(v.finalDeadline).getTime())) {
+    e.finalDeadline = 'Please enter a valid Final deadline date and time.';
+  }
   return e;
 }
 

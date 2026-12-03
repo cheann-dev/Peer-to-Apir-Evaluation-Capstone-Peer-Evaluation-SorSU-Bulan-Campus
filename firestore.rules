@@ -141,12 +141,14 @@ service cloud.firestore {
 
     function isValidTeam(data, code) {
       return data.keys().hasAll(['name', 'project', 'code', 'adviserId', 'createdAt'])
-        && data.keys().hasOnly(['name', 'project', 'code', 'adviserId', 'createdAt'])
+        && data.keys().hasOnly(['name', 'project', 'code', 'adviserId', 'createdAt', 'midtermDeadline', 'finalDeadline'])
         && data.name is string && data.name.size() >= 3 && data.name.size() <= 100
         && data.project is string && data.project.size() >= 5 && data.project.size() <= 200
         && data.code == code
         && isValidTeamCode(data.code)
-        && isValidId(data.adviserId);
+        && isValidId(data.adviserId)
+        && (!('midtermDeadline' in data) || data.midtermDeadline == null || data.midtermDeadline is timestamp)
+        && (!('finalDeadline' in data) || data.finalDeadline == null || data.finalDeadline is timestamp);
     }
 
     function isValidRatings(r) {
@@ -188,6 +190,46 @@ service cloud.firestore {
         && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
         && validEmail(data.email)
         && isValidId(data.addedBy);
+    }
+
+    function validAuditActions() {
+      return [
+        'evaluation_submitted',
+        'evaluation_updated',
+        'evaluation_deleted',
+        'team_created',
+        'team_updated',
+        'team_deleted',
+        'member_joined',
+        'member_removed',
+        'profile_updated',
+        'adviser_invite_added',
+        'adviser_invite_removed'
+      ];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'action', 'category', 'actorId', 'actorName', 'actorRole',
+          'adviserId', 'teamId', 'term', 'targetId', 'targetLabel',
+          'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'action', 'category', 'actorId', 'actorName', 'actorRole',
+          'adviserId', 'teamId', 'term', 'targetId', 'targetLabel',
+          'details', 'createdAt'
+        ])
+        && data.action in validAuditActions()
+        && data.category in ['evaluation', 'team', 'member', 'account']
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorRole in ['student', 'adviser']
+        && isValidId(data.adviserId)
+        && (data.teamId == null || isValidTeamCode(data.teamId))
+        && (data.term == null || data.term in ['Midterm', 'Final'])
+        && (data.targetId == null || (data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 254))
+        && (data.targetLabel == null || (data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 200))
+        && data.details is string && data.details.size() >= 3 && data.details.size() <= 300;
     }
 
     // ---------- users ----------
@@ -275,7 +317,7 @@ service cloud.firestore {
         && isValidTeamCode(code)
         && existing().adviserId == request.auth.uid
         && isValidTeam(incoming(), code)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'project'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'project', 'midtermDeadline', 'finalDeadline'])
         && incoming().adviserId == existing().adviserId
         && incoming().code == existing().code
         && incoming().createdAt == existing().createdAt;
@@ -344,6 +386,42 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if (isVerifiedBootstrapAdmin() || isAdviser()) && isValidEmailId(email);
+    }
+
+    // ---------- auditLogs (append-only accountability trail) ----------
+    match /auditLogs/{logId} {
+      allow get: if isAdviser() && isValidId(logId) && existing().adviserId == request.auth.uid;
+      allow list: if isSignedIn() && existing().adviserId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isStudent() && incoming().actorRole == 'student')
+          || (isAdviser() && incoming().actorRole == 'adviser')
+        )
+        && (
+          (incoming().teamId is string
+            && (
+              (teamExists(incoming().teamId)
+                && incoming().adviserId == get(/databases/$(database)/documents/teams/$(incoming().teamId)).data.adviserId
+                && (
+                  (incoming().actorRole == 'student' && (myTeam() == incoming().teamId || incoming().action == 'member_joined'))
+                  || (incoming().actorRole == 'adviser' && incoming().adviserId == request.auth.uid)
+                ))
+              || (incoming().actorRole == 'adviser'
+                && incoming().action == 'team_deleted'
+                && incoming().adviserId == request.auth.uid)
+            ))
+          ||
+          (incoming().teamId == null
+            && incoming().actorRole == 'adviser'
+            && incoming().adviserId == request.auth.uid)
+        );
+
+      allow update, delete: if false;
     }
   }
 }

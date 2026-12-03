@@ -17,6 +17,7 @@ import {
 import { isValidAvatarUrl } from '../lib/avatarImage';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { MAX_NAME } from '../lib/peer';
+import { recordAuditLogSafe } from './auditLogService';
 
 export const toProfile = (uid, data) => ({
   uid,
@@ -100,6 +101,52 @@ export function subscribeTeamStudents(teamId, onData, onError) {
   );
 }
 
+/** READ all students across multiple adviser-owned teams. */
+export async function listTeamStudentsForTeams(teamCodes, options) {
+  const uniqueCodes = Array.from(new Set(teamCodes.filter(Boolean)));
+  if (uniqueCodes.length === 0) return {};
+
+  const entries = await Promise.all(
+    uniqueCodes.map(async (code) => [code, await listTeamStudents(code, options)]),
+  );
+  return Object.fromEntries(entries);
+}
+
+/** REAL-TIME subscription to all students across multiple adviser-owned teams. */
+export function subscribeTeamStudentsForTeams(teamCodes, onData, onError) {
+  const uniqueCodes = Array.from(new Set(teamCodes.filter(Boolean)));
+  if (uniqueCodes.length === 0) {
+    onData({});
+    return () => {};
+  }
+
+  const byTeam = {};
+  const loaded = new Set();
+  const unsubs = [];
+
+  for (const code of uniqueCodes) {
+    byTeam[code] = [];
+    const unsub = subscribeTeamStudents(
+      code,
+      (students) => {
+        byTeam[code] = students;
+        loaded.add(code);
+        if (loaded.size === uniqueCodes.length) {
+          onData({ ...byTeam });
+        }
+      },
+      onError,
+    );
+    unsubs.push(unsub);
+  }
+
+  return () => {
+    for (const unsub of unsubs) {
+      unsub();
+    }
+  };
+}
+
 async function syncAuthProfile(uid, name, photoUrl) {
   const user = auth.currentUser;
   if (!user || user.uid !== uid) return;
@@ -127,8 +174,29 @@ export async function updateProfile(uid, fields) {
     payload.photoUrl = fields.photoUrl ?? null;
   }
   try {
+    let teamId = fields.teamId ?? null;
+    if (!teamId) {
+      const current = await getDoc(doc(db, 'users', uid)).catch(() => null);
+      if (current?.exists()) teamId = current.data()?.teamId ?? null;
+    }
+
     await updateDoc(doc(db, 'users', uid), payload);
     await syncAuthProfile(uid, trimmedName, fields.photoUrl);
+
+    if (teamId) {
+      await recordAuditLogSafe({
+        action: 'profile_updated',
+        category: 'account',
+        actorId: uid,
+        actorName: trimmedName,
+        actorRole: 'student',
+        teamId,
+        term: null,
+        targetId: uid,
+        targetLabel: trimmedName,
+        details: `${trimmedName} updated their profile (${fields.projectRole}).`,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -150,6 +218,19 @@ export async function updateAdviserName(uid, name, photoUrl) {
   try {
     await updateDoc(doc(db, 'users', uid), payload);
     await syncAuthProfile(uid, trimmedName, photoUrl);
+    await recordAuditLogSafe({
+      action: 'profile_updated',
+      category: 'account',
+      actorId: uid,
+      actorName: trimmedName,
+      actorRole: 'adviser',
+      adviserId: uid,
+      teamId: null,
+      term: null,
+      targetId: uid,
+      targetLabel: trimmedName,
+      details: `${trimmedName} updated their adviser profile.`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -165,14 +246,29 @@ export async function updateAccountProfile(uid, role, fields) {
     name: fields.name,
     projectRole: fields.projectRole ?? 'Member',
     photoUrl: fields.photoUrl,
+    teamId: fields.teamId,
   });
 }
 
 /** UPDATE own team (only allowed while the student has no team). */
-export async function joinTeam(uid, teamCode) {
+export async function joinTeam(uid, teamCode, actorName) {
   const path = `users/${uid}`;
+  const normalized = teamCode.trim().toUpperCase();
   try {
-    await updateDoc(doc(db, 'users', uid), { teamId: teamCode.trim().toUpperCase() });
+    await updateDoc(doc(db, 'users', uid), { teamId: normalized });
+    const name = actorName || auth.currentUser?.displayName || 'Student';
+    await recordAuditLogSafe({
+      action: 'member_joined',
+      category: 'member',
+      actorId: uid,
+      actorName: name,
+      actorRole: 'student',
+      teamId: normalized,
+      term: null,
+      targetId: uid,
+      targetLabel: name,
+      details: `${name} joined team ${normalized}.`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -207,7 +303,7 @@ export function subscribeAdviserInvites(onData, onError) {
 }
 
 /** CREATE an adviser invite record. */
-export async function addAdviserInvite(email, addedBy) {
+export async function addAdviserInvite(email, addedBy, actorName) {
   const normalized = email.trim().toLowerCase();
   const path = `adviserInvites/${normalized}`;
   try {
@@ -216,17 +312,44 @@ export async function addAdviserInvite(email, addedBy) {
       addedBy,
       createdAt: serverTimestamp(),
     });
+    await recordAuditLogSafe({
+      action: 'adviser_invite_added',
+      category: 'account',
+      actorId: addedBy,
+      actorName: actorName || auth.currentUser?.displayName || 'Adviser',
+      actorRole: 'adviser',
+      adviserId: addedBy,
+      teamId: null,
+      term: null,
+      targetId: normalized,
+      targetLabel: normalized,
+      details: `Approved ${normalized} for adviser registration.`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
 /** DELETE an adviser invite record. */
-export async function removeAdviserInvite(email) {
+export async function removeAdviserInvite(email, actor = {}) {
   const normalized = email.trim().toLowerCase();
   const path = `adviserInvites/${normalized}`;
   try {
     await deleteDoc(doc(db, 'adviserInvites', normalized));
+    const actorId = actor.uid || auth.currentUser?.uid || '';
+    await recordAuditLogSafe({
+      action: 'adviser_invite_removed',
+      category: 'account',
+      actorId,
+      actorName: actor.name || auth.currentUser?.displayName || 'Adviser',
+      actorRole: 'adviser',
+      adviserId: actorId,
+      teamId: null,
+      term: null,
+      targetId: normalized,
+      targetLabel: normalized,
+      details: `Revoked adviser invite for ${normalized}.`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

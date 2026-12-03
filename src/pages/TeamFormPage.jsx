@@ -7,6 +7,7 @@ import Spinner from '../components/Spinner';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
+import { fromDateTimeLocalValue, toDateTimeLocalValue } from '../lib/deadline';
 import { MAX_NAME, MAX_PROJECT } from '../lib/peer';
 import { hasErrors, validateTeamForm } from '../lib/validation';
 import { friendlyError } from '../services/authService';
@@ -19,7 +20,13 @@ export default function TeamFormPage() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [form, setForm] = useState({ name: '', project: '', code: '' });
+  const [form, setForm] = useState({
+    name: '',
+    project: '',
+    code: '',
+    midtermDeadline: '',
+    finalDeadline: '',
+  });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,7 +35,13 @@ export default function TeamFormPage() {
 
   useEffect(() => {
     if (existing.data) {
-      setForm({ name: existing.data.name, project: existing.data.project, code: existing.data.code });
+      setForm({
+        name: existing.data.name,
+        project: existing.data.project,
+        code: existing.data.code,
+        midtermDeadline: toDateTimeLocalValue(existing.data.midtermDeadline),
+        finalDeadline: toDateTimeLocalValue(existing.data.finalDeadline),
+      });
     }
   }, [existing.data]);
 
@@ -50,9 +63,14 @@ export default function TeamFormPage() {
     setErrors(v);
     if (hasErrors(v)) return;
     setBusy(true);
+    const payload = {
+      ...form,
+      midtermDeadline: fromDateTimeLocalValue(form.midtermDeadline),
+      finalDeadline: fromDateTimeLocalValue(form.finalDeadline),
+    };
     try {
-      if (editing) await updateTeam(editCode, form);
-      else await createTeam(profile.uid, form);
+      if (editing) await updateTeam(editCode, payload, { uid: profile.uid, name: profile.name });
+      else await createTeam(profile.uid, payload, profile.name);
       toast.show(editing ? 'Team updated.' : 'Team created.', 'success');
       navigate('/adviser/teams');
     } catch (err) {
@@ -122,6 +140,60 @@ export default function TeamFormPage() {
                 autoCapitalize="characters"
                 placeholder="e.g. CAP-CHARLIE"
               />
+            )}
+          </FormField>
+
+          <FormField
+            label="Midterm submission deadline"
+            hint="Optional. Students see a live countdown timer on their dashboard."
+            error={errors.midtermDeadline}
+          >
+            {(p) => (
+              <div className="row" style={{ gap: '0.5rem' }}>
+                <input
+                  {...p}
+                  type="datetime-local"
+                  value={form.midtermDeadline}
+                  onChange={set('midtermDeadline')}
+                  style={{ flex: '1 1 220px' }}
+                />
+                {form.midtermDeadline && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => setForm((f) => ({ ...f, midtermDeadline: '' }))}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+          </FormField>
+
+          <FormField
+            label="Final submission deadline"
+            hint="Optional. Shown on student dashboards when Final period is selected."
+            error={errors.finalDeadline}
+          >
+            {(p) => (
+              <div className="row" style={{ gap: '0.5rem' }}>
+                <input
+                  {...p}
+                  type="datetime-local"
+                  value={form.finalDeadline}
+                  onChange={set('finalDeadline')}
+                  style={{ flex: '1 1 220px' }}
+                />
+                {form.finalDeadline && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => setForm((f) => ({ ...f, finalDeadline: '' }))}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             )}
           </FormField>
 

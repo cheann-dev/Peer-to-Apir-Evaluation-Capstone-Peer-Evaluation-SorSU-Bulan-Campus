@@ -12,6 +12,7 @@ import Spinner from '../components/Spinner';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../hooks/useRealtime';
+import { formatDeadlineLabel } from '../lib/deadline';
 import { MAX_NAME } from '../lib/peer';
 import { EMAIL_REGEX, hasErrors, validateProfile } from '../lib/validation';
 import { friendlyError } from '../services/authService';
@@ -59,6 +60,21 @@ function TeamCard({
           <span className="mono">{team.code}</span>
         </button>
       </div>
+
+      {(team.midtermDeadline || team.finalDeadline) && (
+        <div className="metric-strip">
+          {team.midtermDeadline && (
+            <span>
+              Midterm due: <strong>{formatDeadlineLabel(team.midtermDeadline)}</strong>
+            </span>
+          )}
+          {team.finalDeadline && (
+            <span>
+              Final due: <strong>{formatDeadlineLabel(team.finalDeadline)}</strong>
+            </span>
+          )}
+        </div>
+      )}
 
       {members.error && <ErrorNotice message={members.error} onRetry={members.reload} />}
 
@@ -155,13 +171,21 @@ export default function AdviserTeamsPage() {
     setBusy(true);
     try {
       if (pending.kind === 'team') {
-        await deleteTeamCascade(pending.team.code);
+        await deleteTeamCascade(pending.team.code, {
+          uid: profile.uid,
+          name: profile.name,
+          teamName: pending.team.name,
+        });
         toast.show('Team deleted.', 'success');
       } else if (pending.kind === 'member') {
-        await removeMember(pending.team.code, pending.member.uid);
+        await removeMember(pending.team.code, pending.member.uid, {
+          uid: profile.uid,
+          name: profile.name,
+          memberName: pending.member.name,
+        });
         toast.show('Member removed.', 'success');
       } else {
-        await removeAdviserInvite(pending.email);
+        await removeAdviserInvite(pending.email, { uid: profile.uid, name: profile.name });
         toast.show('Adviser invite removed.', 'success');
       }
       setPending(null);
@@ -199,7 +223,7 @@ export default function AdviserTeamsPage() {
     }
     setInviting(true);
     try {
-      await addAdviserInvite(normalized, profile.uid);
+      await addAdviserInvite(normalized, profile.uid, profile.name);
       setInviteEmail('');
       toast.show(`Approved ${normalized} for adviser registration.`, 'success');
     } catch (err) {

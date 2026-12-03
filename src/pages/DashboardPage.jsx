@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Clock, Copy, ShieldCheck, Users } from 'lucide-react';
 import Badge from '../components/Badge';
+import DeadlineCountdown from '../components/DeadlineCountdown';
 import EmptyState from '../components/EmptyState';
 import ErrorNotice from '../components/ErrorNotice';
 import ProgressBar from '../components/ProgressBar';
@@ -11,6 +12,7 @@ import TermSwitch from '../components/TermSwitch';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../hooks/useRealtime';
+import { getDeadlineForTerm } from '../lib/deadline';
 import { asTerm } from '../lib/peer';
 import { friendlyError } from '../services/authService';
 import { subscribeWrittenBy } from '../services/evaluationService';
@@ -65,7 +67,9 @@ export default function DashboardPage() {
   const written = new Map((mine.data ?? []).filter((e) => e.term === term).map((e) => [e.evaluateeId, e]));
   const list = mates.data ?? [];
   const done = list.filter((m) => written.has(m.uid)).length;
+  const remaining = Math.max(list.length - done, 0);
   const percent = list.length ? Math.round((done / list.length) * 100) : 0;
+  const activeDeadline = getDeadlineForTerm(team.data, term);
 
   const changeTerm = (t) => setParams({ term: t });
 
@@ -188,7 +192,24 @@ export default function DashboardPage() {
                   : `Evaluate each teammate for the ${term} period. ${list.length - done} remaining.`}
             </p>
             <ProgressBar percent={percent} labelledBy="progress-title" />
+            {!activeDeadline && (
+              <DeadlineCountdown
+                deadline={null}
+                term={term}
+                remainingCount={remaining}
+                totalCount={list.length}
+              />
+            )}
           </section>
+
+          {activeDeadline && (
+            <DeadlineCountdown
+              deadline={activeDeadline}
+              term={term}
+              remainingCount={remaining}
+              totalCount={list.length}
+            />
+          )}
 
           <div className="row between" style={{ marginBottom: '0.85rem' }}>
             <h2 style={{ margin: 0 }}>Your teammates</h2>

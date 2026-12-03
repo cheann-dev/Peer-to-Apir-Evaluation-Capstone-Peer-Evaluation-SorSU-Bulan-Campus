@@ -7,6 +7,7 @@ import { useAuth } from './context/AuthContext';
 import { firebaseConfigured } from './lib/firebase';
 import AdviserResultsPage from './pages/AdviserResultsPage';
 import AdviserTeamsPage from './pages/AdviserTeamsPage';
+import AuditLogPage from './pages/AuditLogPage';
 import CompleteProfilePage from './pages/CompleteProfilePage';
 import DashboardPage from './pages/DashboardPage';
 import EvaluatePage from './pages/EvaluatePage';
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/adviser/teams" element={<AdviserTeamsPage />} />
             <Route path="/adviser/teams/new" element={<TeamFormPage />} />
             <Route path="/adviser/teams/:code/edit" element={<TeamFormPage />} />
+            <Route path="/adviser/audit-log" element={<AuditLogPage />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

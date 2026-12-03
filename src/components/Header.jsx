@@ -15,6 +15,7 @@ const STUDENT_LINKS = [
 const ADVISER_LINKS = [
   { to: '/adviser', label: 'Results', end: true },
   { to: '/adviser/teams', label: 'Manage Teams' },
+  { to: '/adviser/audit-log', label: 'Audit Log' },
   { to: '/guide', label: 'Guide' },
 ];
 

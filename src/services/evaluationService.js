@@ -13,8 +13,9 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { evaluationId, MAX_COMMENT } from '../lib/peer';
+import { recordAuditLogSafe } from './auditLogService';
 
 const toDate = (v) => (v instanceof Timestamp ? v.toDate() : null);
 
@@ -89,12 +90,27 @@ export async function saveEvaluation(input) {
   const improvements = input.improvements.trim().slice(0, MAX_COMMENT);
   try {
     const existing = await getDoc(ref);
+    const evaluateeLabel = input.evaluateeName || 'Teammate';
+    const actorName = input.actorName || auth.currentUser?.displayName || 'Student';
+
     if (existing.exists()) {
       await updateDoc(ref, {
         ratings: input.ratings,
         strengths,
         improvements,
         updatedAt: serverTimestamp(),
+      });
+      await recordAuditLogSafe({
+        action: 'evaluation_updated',
+        category: 'evaluation',
+        actorId: input.evaluatorId,
+        actorName,
+        actorRole: 'student',
+        teamId: input.teamId,
+        term: input.term,
+        targetId: id,
+        targetLabel: evaluateeLabel,
+        details: `Updated ${input.term} peer evaluation for ${evaluateeLabel}.`,
       });
       return 'updated';
     }
@@ -109,6 +125,18 @@ export async function saveEvaluation(input) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    await recordAuditLogSafe({
+      action: 'evaluation_submitted',
+      category: 'evaluation',
+      actorId: input.evaluatorId,
+      actorName,
+      actorRole: 'student',
+      teamId: input.teamId,
+      term: input.term,
+      targetId: id,
+      targetLabel: evaluateeLabel,
+      details: `Submitted ${input.term} peer evaluation for ${evaluateeLabel}.`,
+    });
     return 'created';
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -116,10 +144,41 @@ export async function saveEvaluation(input) {
 }
 
 /** DELETE an evaluation (by author student or owning adviser). */
-export async function deleteEvaluation(id) {
+export async function deleteEvaluation(id, context = {}) {
   const path = `evaluations/${id}`;
   try {
-    await deleteDoc(doc(db, 'evaluations', id));
+    const ref = doc(db, 'evaluations', id);
+    let existingData = null;
+    if (!context.teamId || !context.term) {
+      const snap = await getDoc(ref).catch(() => null);
+      if (snap?.exists()) existingData = snap.data();
+    }
+
+    await deleteDoc(ref);
+
+    const teamId = context.teamId ?? existingData?.teamId ?? null;
+    const term = context.term ?? existingData?.term ?? null;
+    const targetLabel = context.evaluateeName || 'Teammate';
+    const actorId = context.actorId || auth.currentUser?.uid || '';
+    const actorRole = context.actorRole === 'adviser' ? 'adviser' : 'student';
+    const actorName = context.actorName || auth.currentUser?.displayName || (actorRole === 'adviser' ? 'Adviser' : 'Student');
+
+    await recordAuditLogSafe({
+      action: 'evaluation_deleted',
+      category: 'evaluation',
+      actorId,
+      actorName,
+      actorRole,
+      adviserId: actorRole === 'adviser' ? actorId : undefined,
+      teamId,
+      term,
+      targetId: id,
+      targetLabel,
+      details:
+        actorRole === 'adviser'
+          ? `Removed ${term ?? ''} evaluation by ${context.evaluatorName || 'student'} for ${targetLabel}.`.replace(/\s+/g, ' ')
+          : `Deleted own ${term ?? ''} evaluation for ${targetLabel}.`.replace(/\s+/g, ' '),
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

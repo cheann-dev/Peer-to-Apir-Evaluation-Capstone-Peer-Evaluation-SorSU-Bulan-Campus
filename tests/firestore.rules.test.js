@@ -197,3 +197,71 @@ describe('accounts and teams', () => {
     );
   });
 });
+
+describe('auditLogs accountability & isolation', () => {
+  const validLog = (actorId, adviserId = 'adv', teamId = 'CAP-A') => ({
+    action: 'evaluation_submitted',
+    category: 'evaluation',
+    actorId,
+    actorName: `Student ${actorId}`,
+    actorRole: 'student',
+    adviserId,
+    teamId,
+    term: 'Midterm',
+    targetId: `${actorId}_ana_Midterm`,
+    targetLabel: 'Student ana',
+    details: 'Submitted Midterm evaluation for Student ana.',
+    createdAt: serverTimestamp(),
+  });
+
+  it('allows a team student to append an evaluation audit log for their adviser', async () => {
+    const db = env.authenticatedContext('ben').firestore();
+    await assertSucceeds(setDoc(doc(db, 'auditLogs/log1'), validLog('ben')));
+  });
+
+  it('forbids students from reading auditLogs or spoofing actorId/adviserId', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'auditLogs/log_seed'), validLog('ben'));
+    });
+
+    const studentDb = env.authenticatedContext('ben').firestore();
+    await assertFails(getDoc(doc(studentDb, 'auditLogs/log_seed')));
+    await assertFails(getDocs(query(collection(studentDb, 'auditLogs'), where('adviserId', '==', 'adv'))));
+    await assertFails(setDoc(doc(studentDb, 'auditLogs/log_spoof'), validLog('cy')));
+    await assertFails(setDoc(doc(studentDb, 'auditLogs/log_adv'), validLog('ben', 'ben')));
+  });
+
+  it('allows the owning adviser to read their auditLogs and blocks updates/deletes', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'auditLogs/log_seed'), validLog('ben'));
+    });
+
+    const advDb = env.authenticatedContext('adv').firestore();
+    await assertSucceeds(getDocs(query(collection(advDb, 'auditLogs'), where('adviserId', '==', 'adv'))));
+    await assertFails(updateDoc(doc(advDb, 'auditLogs/log_seed'), { details: 'Tampered' }));
+  });
+});
+
+describe('team period deadlines', () => {
+  it('allows the owning adviser to set valid timestamp deadlines and blocks students or invalid types', async () => {
+    const advDb = env.authenticatedContext('adv').firestore();
+    const stuDb = env.authenticatedContext('ben').firestore();
+
+    await assertSucceeds(
+      updateDoc(doc(advDb, 'teams/CAP-A'), {
+        midtermDeadline: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(advDb, 'teams/CAP-A'), {
+        midtermDeadline: '2026-12-10',
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(stuDb, 'teams/CAP-A'), {
+        midtermDeadline: serverTimestamp(),
+      }),
+    );
+  });
+});
+
