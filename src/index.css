@@ -1675,15 +1675,68 @@ details[open] > *:not(summary) {
   padding: 2rem 1.25rem 1.25rem;
 }
 
-.auth-logo {
+.auth-logo-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  margin-bottom: 1.05rem;
+}
+
+.auth-logo-link.has-orbit {
+  margin-top: clamp(0.85rem, 2.5vw, 2rem);
+  margin-bottom: clamp(1.35rem, 3.2vw, 2.35rem);
+}
+
+.auth-logo-stage {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
   width: clamp(88px, 16vw, 164px);
   height: clamp(88px, 16vw, 164px);
+}
+
+.auth-logo {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   border-radius: 999px;
   border: 3px solid rgba(255, 255, 255, 0.25);
   background: #ffffff;
-  margin-bottom: 0.85rem;
+  margin-bottom: 0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.auth-logo-orbit {
+  position: absolute;
+  inset: -44%;
+  width: 188%;
+  height: 188%;
+  max-width: none;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.auth-heart-trace {
+  stroke-dasharray: 34 66;
+  stroke-dashoffset: 0;
+  animation: authHeartTrace 2.8s linear infinite;
+}
+
+.auth-heart-core {
+  stroke-dasharray: 18 82;
+  animation-delay: -0.05s;
+}
+
+@keyframes authHeartTrace {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
 }
 
 .auth-brand h1 {
@@ -1830,6 +1883,33 @@ details[open] > *:not(summary) {
   justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
+}
+
+.remember-row {
+  margin: -0.35rem 0 1rem;
+  display: flex;
+  align-items: center;
+}
+
+.remember-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  min-height: 36px;
+}
+
+.remember-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--action);
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .link-btn {

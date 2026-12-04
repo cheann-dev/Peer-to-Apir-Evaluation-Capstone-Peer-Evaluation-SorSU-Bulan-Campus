@@ -24,6 +24,7 @@ import EvaluationCard from '../components/EvaluationCard';
 import ProgressBar from '../components/ProgressBar';
 import ResultsTable from '../components/ResultsTable';
 import Spinner from '../components/Spinner';
+import TeamCompletionChart from '../components/TeamCompletionChart';
 import TeamRatingsChart from '../components/TeamRatingsChart';
 import TeamTrendLineChart from '../components/TeamTrendLineChart';
 import TermSwitch from '../components/TermSwitch';
@@ -39,6 +40,7 @@ import {
 import { CRITERIA } from '../lib/peer';
 import { exportTeamSummaryPdf } from '../lib/pdfExport';
 import {
+  classCompletionRates,
   classTeamRatings,
   completion,
   isBelowAttentionThreshold,
@@ -66,7 +68,12 @@ import {
   updateAllTeamsDeadline,
   updateTeamDeadline,
 } from '../services/teamService';
-import { listTeamStudents, subscribeTeamStudents } from '../services/userService';
+import {
+  listTeamStudents,
+  listTeamStudentsForTeams,
+  subscribeTeamStudents,
+  subscribeTeamStudentsForTeams,
+} from '../services/userService';
 
 const POLL_INTERVAL_MS = 30_000;
 
@@ -134,6 +141,13 @@ export default function AdviserResultsPage() {
     {},
   );
 
+  const classMembers = useRealtime(
+    (onData, onError) =>
+      teamList.length ? subscribeTeamStudentsForTeams(teamList.map((t) => t.code), onData, onError) : null,
+    [teamCodesKey],
+    {},
+  );
+
   const members = useRealtime(
     (onData, onError) => (activeCode ? subscribeTeamStudents(activeCode, onData, onError) : null),
     [activeCode],
@@ -160,15 +174,17 @@ export default function AdviserResultsPage() {
           freshTeams.find((t) => t.code === activeCode) ?? freshTeams.find((t) => t.code === teamCode) ?? freshTeams[0];
         const targetCode = selectedTeam?.code ?? '';
 
-        const [freshClassEvals, freshAllTermEvals, freshMembers, freshTeamEvals] = await Promise.all([
+        const [freshClassEvals, freshAllTermEvals, freshClassMembers, freshMembers, freshTeamEvals] = await Promise.all([
           freshCodes.length ? listForTeams(freshCodes, term, { fromServer: true }) : Promise.resolve({}),
           freshCodes.length ? listAllTermsForTeams(freshCodes, { fromServer: true }) : Promise.resolve({}),
+          freshCodes.length ? listTeamStudentsForTeams(freshCodes, { fromServer: true }) : Promise.resolve({}),
           targetCode ? listTeamStudents(targetCode, { fromServer: true }) : Promise.resolve([]),
           targetCode ? listForTeam(targetCode, term, { fromServer: true }) : Promise.resolve([]),
         ]);
 
         classEvaluations.applyData(freshClassEvals);
         allTermEvaluations.applyData(freshAllTermEvals);
+        classMembers.applyData(freshClassMembers);
         if (targetCode) {
           members.applyData(freshMembers);
           evaluations.applyData(freshTeamEvals);
@@ -195,6 +211,7 @@ export default function AdviserResultsPage() {
       teams.applyData,
       classEvaluations.applyData,
       allTermEvaluations.applyData,
+      classMembers.applyData,
       members.applyData,
       evaluations.applyData,
       toast,
@@ -216,6 +233,11 @@ export default function AdviserResultsPage() {
     [filteredTeams, classEvaluations.data],
   );
 
+  const completionSummary = useMemo(
+    () => classCompletionRates(filteredTeams, classMembers.data ?? {}, classEvaluations.data ?? {}),
+    [filteredTeams, classMembers.data, classEvaluations.data],
+  );
+
   const trendSummary = useMemo(
     () => teamRatingsTrendOverPeriods(filteredTeams, allTermEvaluations.data ?? {}),
     [filteredTeams, allTermEvaluations.data],
@@ -233,6 +255,7 @@ export default function AdviserResultsPage() {
     lastManualSync ??
     evaluations.lastUpdated ??
     classEvaluations.lastUpdated ??
+    classMembers.lastUpdated ??
     allTermEvaluations.lastUpdated ??
     teams.lastUpdated;
 
@@ -552,6 +575,19 @@ export default function AdviserResultsPage() {
                 loading={classEvaluations.loading}
                 error={classEvaluations.error}
                 onRetry={classEvaluations.reload}
+              />
+
+              <TeamCompletionChart
+                summary={completionSummary}
+                term={term}
+                activeTeamCode={activeCode}
+                onSelectTeam={setTeamCode}
+                loading={classMembers.loading || classEvaluations.loading}
+                error={classMembers.error || classEvaluations.error}
+                onRetry={() => {
+                  classMembers.reload();
+                  classEvaluations.reload();
+                }}
               />
 
               <TeamTrendLineChart

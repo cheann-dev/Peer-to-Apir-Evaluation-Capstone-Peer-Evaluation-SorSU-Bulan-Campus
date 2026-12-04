@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classCompletionRates,
   classTeamRatings,
   completion,
   isBelowAttentionThreshold,
@@ -166,6 +167,36 @@ describe('stats', () => {
     expect(trend.points[1].classAverage).toBeNull();
     expect(trend.classDelta).toBeNull();
     expect(trend.teams[0].delta).toBeNull();
+  });
+
+  it('aggregates completion rates across capstone groups and handles small teams', () => {
+    const teams = [
+      { code: 'CAP-BRAVO', name: 'Team Bravo', project: 'Inventory App', adviserId: 'adv1' },
+      { code: 'CAP-ALPHA', name: 'Team Alpha', project: 'Health Portal', adviserId: 'adv1' },
+      { code: 'CAP-SOLO', name: 'Team Solo', project: 'Queue App', adviserId: 'adv1' },
+    ];
+    const membersByTeam = {
+      'CAP-ALPHA': [user('a', 'Ana'), user('b', 'Ben')],
+      'CAP-BRAVO': [user('c', 'Cy'), user('d', 'Dan'), user('e', 'Eli')],
+      'CAP-SOLO': [user('f', 'Fay')],
+    };
+    const evalsByTeam = {
+      'CAP-ALPHA': [ev('a', 'b', 5, 'CAP-ALPHA'), ev('b', 'a', 4, 'CAP-ALPHA')],
+      'CAP-BRAVO': [ev('c', 'd', 4, 'CAP-BRAVO'), ev('d', 'e', 5, 'CAP-BRAVO'), ev('e', 'c', 4, 'CAP-BRAVO')],
+      'CAP-SOLO': [],
+    };
+
+    const result = classCompletionRates(teams, membersByTeam, evalsByTeam);
+    expect(result.eligibleTeamsCount).toBe(2);
+    expect(result.completedTeamsCount).toBe(1);
+    expect(result.totalGiven).toBe(5);
+    expect(result.totalExpected).toBe(8);
+    expect(result.overallPercent).toBe(63);
+    expect(result.teams.map((t) => t.code)).toEqual(['CAP-ALPHA', 'CAP-BRAVO', 'CAP-SOLO']);
+    expect(result.teams[0].percent).toBe(100);
+    expect(result.teams[1].percent).toBe(50);
+    expect(result.teams[2].expected).toBe(0);
+    expect(result.teams[2].percent).toBe(0);
   });
 
   it('exports CSV with escaped quotes', () => {

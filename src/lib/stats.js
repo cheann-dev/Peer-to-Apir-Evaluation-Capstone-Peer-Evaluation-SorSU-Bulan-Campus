@@ -196,6 +196,54 @@ export function teamRatingsTrendOverPeriods(teams, allEvaluationsByTeam, terms =
   };
 }
 
+/**
+ * Aggregates peer evaluation completion rates across all capstone groups for a given term.
+ */
+export function classCompletionRates(teams, membersByTeam, evaluationsByTeam) {
+  let totalGiven = 0;
+  let totalExpected = 0;
+
+  const items = teams.map((team) => {
+    const members = membersByTeam?.[team.code] ?? [];
+    const evals = evaluationsByTeam?.[team.code] ?? [];
+    const rows = summarizeResults(members, evals);
+    const comp = completion(rows);
+    totalGiven += comp.given;
+    totalExpected += comp.expected;
+
+    return {
+      code: team.code,
+      name: team.name,
+      project: team.project,
+      memberCount: members.length,
+      given: comp.given,
+      expected: comp.expected,
+      percent: comp.percent,
+      plotPercent: Math.min(100, Math.max(0, comp.percent)),
+    };
+  });
+
+  items.sort((a, b) => {
+    const aEligible = a.expected > 0 ? 1 : 0;
+    const bEligible = b.expected > 0 ? 1 : 0;
+    if (bEligible !== aEligible) return bEligible - aEligible;
+    if (b.percent !== a.percent) return b.percent - a.percent;
+    return a.name.localeCompare(b.name);
+  });
+
+  const eligibleTeamsCount = items.filter((t) => t.expected > 0).length;
+  const completedTeamsCount = items.filter((t) => t.expected > 0 && t.percent >= 100).length;
+
+  return {
+    teams: items,
+    totalGiven,
+    totalExpected,
+    overallPercent: totalExpected ? Math.round((totalGiven / totalExpected) * 100) : 0,
+    eligibleTeamsCount,
+    completedTeamsCount,
+  };
+}
+
 export function toCsv(term, rows, nameOf) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const header = ['Term', 'Evaluatee', 'Evaluator', ...CRITERIA.map((c) => c.label), 'Overall', 'Strengths', 'Areas to improve'];

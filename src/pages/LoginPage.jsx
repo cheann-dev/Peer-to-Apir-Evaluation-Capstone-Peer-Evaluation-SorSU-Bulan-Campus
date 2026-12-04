@@ -9,13 +9,37 @@ import { useAuth } from '../context/AuthContext';
 import { EMAIL_REGEX, hasErrors, validateLogin } from '../lib/validation';
 import { friendlyError, sendResetEmail } from '../services/authService';
 
+const REMEMBERED_EMAIL_KEY = 'peercheck_remembered_email';
+
+function readRememberedEmail() {
+  try {
+    return window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeRememberedEmail(value) {
+  try {
+    const clean = value.trim().toLowerCase();
+    if (clean) {
+      window.localStorage.setItem(REMEMBERED_EMAIL_KEY, clean);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
+
 export default function LoginPage() {
   const { authUser, profile, loading, needsOnboarding, authError, clearAuthError, login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => readRememberedEmail());
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(() => Boolean(readRememberedEmail()));
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [methodDisabled, setMethodDisabled] = useState(false);
@@ -38,6 +62,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await login(email, password);
+      writeRememberedEmail(rememberMe ? email : '');
       navigate('/workspace');
     } catch (err) {
       const code = err?.code ?? '';
@@ -84,8 +109,18 @@ export default function LoginPage() {
     toast.show('If that email is registered, a password-reset link has been sent.', 'success');
   };
 
+  const handleRememberChange = (e) => {
+    const checked = e.target.checked;
+    setRememberMe(checked);
+    if (!checked) {
+      writeRememberedEmail('');
+    } else if (email.trim()) {
+      writeRememberedEmail(email);
+    }
+  };
+
   return (
-    <AuthShell>
+    <AuthShell orbitLogo>
       <form className="auth-form" onSubmit={submit} noValidate aria-labelledby="login-title">
         <div style={{ marginBottom: '0.75rem' }}>
           <Link
@@ -156,6 +191,18 @@ export default function LoginPage() {
             aria-invalid={errors.password ? true : undefined}
           />
           {errors.password && <div className="error-msg">{errors.password}</div>}
+        </div>
+
+        <div className="remember-row">
+          <label className="remember-check" htmlFor="login-remember">
+            <input
+              id="login-remember"
+              type="checkbox"
+              checked={rememberMe}
+              onChange={handleRememberChange}
+            />
+            <span>Remember me</span>
+          </label>
         </div>
 
         {activeError && !methodDisabled && (
